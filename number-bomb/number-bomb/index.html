@@ -407,11 +407,14 @@ label.field>span{display:block;font-size:13px;color:#8b95b2;margin-bottom:6px}
     hostConn: null,    // 客户端：到房主的连接
     lastPhase: null,
     busy: false,
-    tadaDeck: null,    // 房主侧：本轮联机真心话大冒险的抽题器（房主抽题，P2P 同步）
+    tadaDeck: null,    // 房主侧：当前模式的抽题器（指向 tadaDecks 里对应那份）
+    tadaDecks: { date: null, couple: null }, // 房主侧：房间内保留的抽题器，按模式分开，退出房间才清空，整池抽完自动重抽
+    soloDecks: { date: null, couple: null }, // 单独玩：页面不关就保留，同样不重复
     wheelPrevAngle: 0,  // 大转盘：上次渲染已转到的累计角度（防重渲染跳变）
     wheelPrevTarget: -1, // 大转盘：上次渲染的目标格
     wheelConfettiFor: -1, // 大转盘：已撒花的那一格（每格只撒一次）
     wheelTimer: null,   // 房主侧：转盘转完后置 wheelDone 的定时器
+    wheelUsed: { date: [], couple: [] }, // 房主侧：房间内转盘已转到的格子，按模式分开，不退出房间不重复，整盘转完清空重转
     // 单独玩 · 真心话大冒险（不建房、不联机）
     solo: { mode: null, deck: null, kind: null, text: '', cat: '', drawn: 0 },
     inputCache: { 'input-guess': '', 'input-bomb': '' },
@@ -656,7 +659,7 @@ label.field>span{display:block;font-size:13px;color:#8b95b2;margin-bottom:6px}
     if (S.wheelTimer) { clearTimeout(S.wheelTimer); S.wheelTimer = null; }
     S.wheelPrevAngle = 0; S.wheelPrevTarget = -1; // 新一局：清空转盘会话
     h.penaltySkips = 0; h.penaltyDrink = false; h.penaltyDone = false; // 新一局炸弹，换题次数重新给 3 次
-    S.tadaDeck = null;
+    // 抽题器不清：还在房间里，题目不重复，整池抽完才清空重抽
     h.phase = 'playing';
     h.turn = firstOnlineNum();
     S.inputCache['input-guess'] = '';
@@ -673,7 +676,7 @@ label.field>span{display:block;font-size:13px;color:#8b95b2;margin-bottom:6px}
     if (S.wheelTimer) { clearTimeout(S.wheelTimer); S.wheelTimer = null; }
     S.wheelPrevAngle = 0; S.wheelPrevTarget = -1; // 返回大厅：清空转盘会话
     h.penaltySkips = 0; h.penaltyDrink = false; h.penaltyDone = false;
-    S.tadaDeck = null;
+    // 回大厅还在房间里，抽题器保留
     h.history = [];
     h.players.forEach(function (p) { p.guesses = []; });
     closeModal();
@@ -975,6 +978,12 @@ label.field>span{display:block;font-size:13px;color:#8b95b2;margin-bottom:6px}
     return by ? (S.myNum === by) : true; // 编号未知时不误拦（单机/旧状态兜底）
   }
   function tadaNewDeck(mode) { return new window.TruthDare.Deck(mode); }
+  // 房间内同一模式只用一份抽题器：不退出房间就不重复，整池抽完由 Deck 自己清空重抽
+  function deckForMode(mode) {
+    var m = (mode === 'couple') ? 'couple' : 'date';
+    if (!S.tadaDecks[m]) S.tadaDecks[m] = tadaNewDeck(m);
+    return S.tadaDecks[m];
+  }
 
   /* 题目卡片（联机层与独立版共用渲染） */
   function qCardHtml(kind, text, cat, drawn, foot) {
@@ -1169,9 +1178,13 @@ label.field>span{display:block;font-size:13px;color:#8b95b2;margin-bottom:6px}
     var spun = target >= 0;
     var actor = isTadaActor(s);
     var list = wheelList(t.wheelVer || (s.penalty && s.penalty.mode) || 'date');
-    // 转完、结果一出来就撒一次花（就地更新和重建两条路都会经过这里，每格只撒一次）
-    if (target === -1) S.wheelConfettiFor = -1;
-    else if (spun && done && S.wheelConfettiFor !== target) { S.wheelConfettiFor = target; launchWheelConfetti(); }
+    var drawn = t.drawn || 0;
+    var canSpin = actor && drawn < 2 && (!spun || done);
+    var spinDis = drawn >= 2 && done; // 转满 2 次：按钮变灰点不了，只剩喝半杯/做完了
+    var spinLabel = drawn >= 2 ? '🎡 转完了' : (drawn === 0 ? '🎡 转一下' : '🎡 再转一次（最后一次）');
+    // 转完、结果一出来就撒一次花（就地更新和重建两条路都会经过这里，每次转完撒一次）
+    if (target === -1 || (spun && !done)) S.wheelConfettiFor = -1;
+    else if (done && S.wheelConfettiFor !== target) { S.wheelConfettiFor = target; launchWheelConfetti(); }
     var detail = '';
     if (spun && target >= 0 && target < list.length) detail = list[target].d;
     else if (t.cat) detail = t.cat;
@@ -1186,7 +1199,7 @@ label.field>span{display:block;font-size:13px;color:#8b95b2;margin-bottom:6px}
       }
       var btns = layer.querySelectorAll('.wheel-btns .btn');
       // 转一下平时可点、转完变黑底（和另外两个一样），再按由点击事件弹字提示，不用 disabled 拦
-      if (btns[0]) { btns[0].className = (!spun && actor) ? 'btn primary' : 'btn'; btns[0].disabled = false; }
+      if (btns[0]) { btns[0].className = canSpin ? 'btn primary' : 'btn'; btns[0].disabled = spinDis; btns[0].textContent = spinLabel; }
       if (btns[1]) btns[1].disabled = (!actor || !spun || !done);
       if (btns[2]) btns[2].disabled = (!actor || !spun || !done);
       return;
@@ -1194,14 +1207,14 @@ label.field>span{display:block;font-size:13px;color:#8b95b2;margin-bottom:6px}
     var resultHtml = (spun && done && t.text)
       ? '<div class="wheel-result"><b>' + esc(t.text) + '</b>：' + esc(detail) + '</div>'
       : '<div class="wheel-result wheel-result-empty"></div>';
-    var spinCls = (!spun && actor) ? 'btn primary' : 'btn';
+    var spinCls = canSpin ? 'btn primary' : 'btn';
     var endDis = (!actor || !spun || !done) ? ' disabled' : '';
     layer.innerHTML = '<div class="wheel-wrap">' +
       '<div class="wheel-box"><div class="wheel-pointer"></div>' +
       '<canvas id="wheelCanvas" class="wheel-canvas" width="640" height="640"></canvas></div>' +
       resultHtml +
       '<div class="wheel-btns">' +
-      '<button class="' + spinCls + '" data-action="wheel-spin">🎡 转一下</button>' +
+      '<button class="' + spinCls + '" data-action="wheel-spin"' + (spinDis ? ' disabled' : '') + '>' + spinLabel + '</button>' +
       '<button class="btn" data-action="wheel-drink"' + endDis + '>🍺 不做，喝半杯</button>' +
       '<button class="btn" data-action="wheel-done"' + endDis + '>✅ 做完了</button>' +
       '</div></div>';
@@ -1306,7 +1319,8 @@ label.field>span{display:block;font-size:13px;color:#8b95b2;margin-bottom:6px}
   function soloChooseMode(mode) {
     if (!tadaReady()) { toast(TADA_EMPTY); return; }
     S.solo.mode = (mode === 'couple') ? 'couple' : 'date';
-    S.solo.deck = tadaNewDeck(S.solo.mode);
+    if (!S.soloDecks[S.solo.mode]) S.soloDecks[S.solo.mode] = tadaNewDeck(S.solo.mode);
+    S.solo.deck = S.soloDecks[S.solo.mode];
     S.solo.kind = null; S.solo.text = ''; S.solo.cat = ''; S.solo.drawn = 0; S.solo.skips = 0; S.solo.drink = false;
     renderSolo();
   }
@@ -1408,7 +1422,7 @@ label.field>span{display:block;font-size:13px;color:#8b95b2;margin-bottom:6px}
       return;
     }
     if (!tadaReady()) { toast(TADA_EMPTY); return; }
-    S.tadaDeck = tadaNewDeck(h.penalty.mode);
+    S.tadaDeck = deckForMode(h.penalty.mode);
     // 关了重开也不清零：用本局已累计的换题次数恢复
     h.tada = { open: true, kind: null, text: '', cat: '', drawn: 0, by: (h.winner ? h.winner.num : 0), skips: h.penaltySkips || 0, drink: !!h.penaltyDrink };
     hostBroadcast();
@@ -1418,12 +1432,23 @@ label.field>span{display:block;font-size:13px;color:#8b95b2;margin-bottom:6px}
     if (!h || !h.tada || !h.tada.open || h.tada.kind !== 'wheel') return;
     var by = h.tada.by || (h.winner ? h.winner.num : 0);
     if (requesterNum && by && requesterNum !== by) return; // 只有被罚的人能转
-    if (h.tada.wheelTarget != null && h.tada.wheelTarget >= 0) return; // 本轮只转一次
+    if ((h.tada.drawn || 0) >= 2) return; // 只给一次再转机会，共 2 次，转满就得接受惩罚
+    if (h.tada.wheelTarget != null && h.tada.wheelTarget >= 0 && !h.tada.wheelDone) return; // 还在转，等它停
     var list = wheelList(h.tada.wheelVer || h.penalty.mode);
-    var target = Math.floor(Math.random() * list.length);
+    // 房间内不重复：从还没转到的格子里抽，整盘转完清空重转
+    var ver = (h.tada.wheelVer === 'couple') ? 'couple' : 'date';
+    var used = S.wheelUsed[ver];
+    if (used.length >= list.length) used.length = 0;
+    var avail = [];
+    for (var i = 0; i < list.length; i++) if (used.indexOf(i) < 0) avail.push(i);
+    var target = avail[Math.floor(Math.random() * avail.length)];
+    used.push(target);
     var seg = 360 / list.length;
-    var base = 360 * 5 + (360 - (target * seg + seg / 2));
-    h.tada.wheelAngle = (h.tada.wheelAngle || 0) + base;
+    // 累计角度对齐目标格：保证每次转完目标格正好停在指针下（再转时不能简单叠加）
+    var cur = h.tada.wheelAngle || 0;
+    var want = -(target * seg + seg / 2);
+    var delta = ((want - cur) % 360 + 360) % 360;
+    h.tada.wheelAngle = cur + 360 * 5 + delta;
     h.tada.wheelTarget = target;
     h.tada.wheelDone = false;
     h.tada.text = list[target].t;
@@ -1471,7 +1496,7 @@ label.field>span{display:block;font-size:13px;color:#8b95b2;margin-bottom:6px}
     if (h.tada.kind === 'wheel') return; // 大转盘会话不走抽题
     if (h.tada.drink) return; // 已换满 3 次锁定罚喝，不再抽新题
     if (!tadaReady()) { toast(TADA_EMPTY); return; }
-    if (!S.tadaDeck) S.tadaDeck = tadaNewDeck(h.penalty.mode);
+    S.tadaDeck = deckForMode(h.penalty.mode);
     var k = (kind === 'dare') ? 'dare' : 'truth';
     var q = S.tadaDeck.draw(k);
     h.tada.kind = k;
@@ -1556,7 +1581,8 @@ label.field>span{display:block;font-size:13px;color:#8b95b2;margin-bottom:6px}
     try { if (S.peer) S.peer.destroy(); } catch (e) {}
     S.peer = null; S.hostConn = null; S.conns = {};
     S.role = null; S.host = null; S.pub = null; S.bomb = null;
-    S.tadaDeck = null;
+    S.tadaDeck = null; S.tadaDecks = { date: null, couple: null }; // 退出房间：抽题器清空
+    S.wheelUsed = { date: [], couple: [] }; // 退出房间：转盘已转记录清空
     S.myNum = 0; S.code = ''; S.lastPhase = null; S.busy = false;
     S.inputCache = { 'input-guess': '', 'input-bomb': '' };
   }
@@ -1756,7 +1782,8 @@ label.field>span{display:block;font-size:13px;color:#8b95b2;margin-bottom:6px}
     else if (act === 'wheel-spin') {
       var ws = S.pub || (S.host ? hostPublic() : null);
       if (ws && !isTadaActor(ws)) { toast('只有被罚的人能转'); return; }
-      if (ws && ws.tada && ws.tada.wheelTarget != null && ws.tada.wheelTarget >= 0) { toast('请先接收惩罚'); return; }
+      if (ws && ws.tada && (ws.tada.drawn || 0) >= 2) { toast('再转机会用完了，接受惩罚吧'); return; }
+      if (ws && ws.tada && ws.tada.wheelTarget != null && ws.tada.wheelTarget >= 0 && !ws.tada.wheelDone) { toast('等转盘停下来再转'); return; }
       if (S.role === 'host') hostWheelSpin(S.myNum); else clientTada('wheel-spin');
     }
     else if (act === 'wheel-drink') {
