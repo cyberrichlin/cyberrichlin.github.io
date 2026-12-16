@@ -355,7 +355,8 @@
   }
 
   /* =====================================================================
-   * Deck：一局游戏的抽题器
+   * Deck：抽题器（联机时一个房间一份、按模式分开，退出房间才清空；
+   * 单独玩/独立页时页面不关就一直保留。整池抽完自动清空重抽。）
    *   mode: 'date'（男女朋友版） | 'couple'（情侣升级版）
    * 真心话池 / 大冒险池各自独立计数与去重。
    *
@@ -444,7 +445,15 @@
       }
     }
 
-    if (this._dareEmpty()) this._resetDarePools();
+    if (this._dareEmpty()) {
+      this._resetDarePools();
+      // 整池抽完清空重抽：牵手题也重新进入新一轮（和新 Deck 一样，前 3 次内出现一次；
+      // 之前跳过它的，仍走低概率复出，不强制）
+      if (this.mode !== 'couple') {
+        this.firstDareUsed = false;
+        this.firstDareThreshold = (FIRST_DARE_SESSION.skips === 0) ? this.dareCount + Math.floor(Math.random() * 3) : Infinity;
+      }
+    }
 
     var cat;
     if (this.mode === 'couple') {

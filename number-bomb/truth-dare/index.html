@@ -183,6 +183,7 @@ h2{font-size:16px;margin-bottom:10px}
   var S = {
     mode: null,
     deck: null,
+    decks: { date: null, couple: null }, // 按模式保留：不关页面就不重复，整池抽完自动清空重抽
     kind: null,     // null | 'truth' | 'dare'
     text: '',
     cat: '',
@@ -253,7 +254,8 @@ h2{font-size:16px;margin-bottom:10px}
   /* ---------------- 流程 ---------------- */
   function chooseMode(mode) {
     S.mode = (mode === 'couple') ? 'couple' : 'date';
-    S.deck = window.TruthDare.createDeck(S.mode);
+    if (!S.decks[S.mode]) S.decks[S.mode] = window.TruthDare.createDeck(S.mode);
+    S.deck = S.decks[S.mode];
     S.kind = null; S.text = ''; S.cat = ''; S.drawn = 0; S.skips = 0; S.drink = false;
     showScreen('screen-play');
     renderPlay();
