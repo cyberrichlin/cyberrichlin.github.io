@@ -133,7 +133,7 @@ var ACTIONS = [
   ];
 var COLORS=["#ff8a3d","#ff5c9d","#7c5cff","#ff3d6e","#ffb03d","#5cb8ff","#4ade80","#f472b6","#ff7a59","#a78bfa","#34d399","#fbbf24","#fb7185","#38bdf8","#a3e635","#f472b6"];
 var cv=document.getElementById("wheel"),ctx=cv.getContext("2d");
-var angle=0,spinning=false,timerId=null,left=0,rounds=0,dones=0,drinks=0,current=-1;
+var angle=0,spinning=false,timerId=null,left=0,rounds=0,dones=0,drinks=0,current=-1,spins=0,usedCells=[];
 function draw(){
   var cx=320,cy=320,r=310;
   ctx.clearRect(0,0,640,640);
@@ -183,42 +183,53 @@ function showResult(i){
   document.getElementById("doneBtn").disabled=false;
 }
 function spin(){
-  if(spinning)return;spinning=true;clearInterval(timerId);
+  if(spinning||spins>=2)return;spinning=true;clearInterval(timerId);
   document.getElementById("spinBtn").disabled=true;
   document.getElementById("drinkBtn").disabled=true;
   document.getElementById("doneBtn").disabled=true;
   document.getElementById("result").innerHTML='<div class="label">转盘转起来了…</div><div class="action">等它停下来</div><div class="detail">转到什么，就做什么。</div>';
   var N=ACTIONS.length;
-  var target=Math.floor(Math.random()*N);
+  // 不重复：从还没转到的格子里抽，整盘转完清空重转
+  if(usedCells.length>=N)usedCells.length=0;
+  var avail=[];
+  for(var i=0;i<N;i++)if(usedCells.indexOf(i)<0)avail.push(i);
+  var target=avail[Math.floor(Math.random()*avail.length)];
+  usedCells.push(target);
   // pointer at top (-90deg). Segment i centre is at i*(360/N)+(360/N)/2. Rotate so target centre lands at top.
   var seg=360/N;
-  var base=360*5+(360-(target*seg+seg/2));
-  angle+=base;
+  // 累计角度对齐目标格，再转时也不能落错格
+  var want=-(target*seg+seg/2);
+  var delta=((want-angle)%360+360)%360;
+  angle+=360*5+delta;
   cv.style.transform="rotate("+angle+"deg)";
   setTimeout(function(){
-    spinning=false;rounds++;
-    document.getElementById("rounds").textContent=rounds;
-    // 转完不放开转一下，必须先选喝半杯/做完了
+    spinning=false;spins++;
     showResult(target);
+    // 只给一次再转机会：转过一次还能再转一次，转满 2 次就得喝半杯/做完了
+    var sb=document.getElementById("spinBtn");
+    if(spins<2){sb.disabled=false;sb.textContent="🎡 再转一次（最后一次）";}
+    else{sb.disabled=true;sb.textContent="🎡 转完了";}
   },3300);
 }
 function skipDrink(){
-  if(current<0)return;clearInterval(timerId);drinks++;
+  if(current<0)return;clearInterval(timerId);drinks++;spins=0;rounds++;
+  document.getElementById("rounds").textContent=rounds;
   document.getElementById("drinks").textContent=drinks;
   document.getElementById("result").innerHTML='<div class="label">跳过了「'+ACTIONS[current].t+'」</div><div class="action">🍺 喝半杯</div><div class="detail">喝完点「转一下」，继续下一轮。</div>';
   current=-1;
   document.getElementById("drinkBtn").disabled=true;
   document.getElementById("doneBtn").disabled=true;
-  document.getElementById("spinBtn").disabled=false;
+  var sb=document.getElementById("spinBtn");sb.disabled=false;sb.textContent="🎡 转一下";
 }
 function done(){
-  if(current<0)return;clearInterval(timerId);dones++;
+  if(current<0)return;clearInterval(timerId);dones++;spins=0;rounds++;
+  document.getElementById("rounds").textContent=rounds;
   document.getElementById("dones").textContent=dones;
   document.getElementById("result").innerHTML='<div class="label">完成了「'+ACTIONS[current].t+'」</div><div class="action">✅ 已完成</div><div class="detail">点「转一下」，继续下一轮。</div>';
   current=-1;
   document.getElementById("drinkBtn").disabled=true;
   document.getElementById("doneBtn").disabled=true;
-  document.getElementById("spinBtn").disabled=false;
+  var sb=document.getElementById("spinBtn");sb.disabled=false;sb.textContent="🎡 转一下";
 }
 </script>
 </body>
